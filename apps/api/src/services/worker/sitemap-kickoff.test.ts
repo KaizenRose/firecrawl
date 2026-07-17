@@ -15,9 +15,19 @@ describe("getKickoffSitemapUrls", () => {
     ]);
   });
 
-  it("uses a sitemap URL directly", () => {
+  it("uses sitemap URLs directly, including signed URLs", () => {
     expect(
-      getKickoffSitemapUrls("https://www.example.org/sitemap.xml", []),
-    ).toEqual(["https://www.example.org/sitemap.xml"]);
+      getKickoffSitemapUrls(
+        "https://www.example.org/sitemap.xml?signature=abc",
+        [],
+      ),
+    ).toEqual(["https://www.example.org/sitemap.xml?signature=abc"]);
+  });
+
+  it("falls back to the hostname when no registrable domain exists", () => {
+    const attempts = getKickoffSitemapUrls("http://localhost/docs", []);
+
+    expect(attempts).toContain("http://localhost/sitemap.xml");
+    expect(attempts).not.toContain("http://null/sitemap.xml");
   });
 });

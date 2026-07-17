@@ -4,11 +4,11 @@ export function getKickoffSitemapUrls(
   url: string,
   robotsSitemaps: string[],
 ): string[] {
-  if (url.endsWith(".xml") || url.endsWith(".xml.gz")) {
+  const urlObj = new URL(url);
+  if (urlObj.pathname.endsWith(".xml") || urlObj.pathname.endsWith(".xml.gz")) {
     return [url];
   }
 
-  const urlObj = new URL(url);
   const urlWithSitemap = new URL(urlObj.href);
   urlWithSitemap.pathname =
     urlWithSitemap.pathname +
@@ -18,7 +18,8 @@ export function getKickoffSitemapUrls(
   urlWithSitemap.hash = "";
 
   const urlRootSitemap = new URL("/sitemap.xml", urlObj.href);
-  urlRootSitemap.hostname = psl.parse(urlObj.hostname).domain;
+  urlRootSitemap.hostname =
+    psl.parse(urlObj.hostname).domain ?? urlObj.hostname;
 
   return [
     ...robotsSitemaps,
