@@ -88,6 +88,7 @@ import path from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import type { ExchangeScrapeMetadata } from "../../lib/exchange";
+import { buildScrapeCacheMetadata } from "./cacheMetadata";
 import {
   checkUrl,
   type ThreatCheckDedup,
@@ -1032,18 +1033,12 @@ async function scrapeURLLoop(meta: Meta): Promise<ScrapeUrlResponse> {
         contentType: engineResult.contentType,
         timezone: engineResult.timezone,
         proxyUsed: engineResult.proxyUsed ?? "basic",
-        ...(fallbackList.find(x =>
-          ["index", "index;documents"].includes(x.engine),
-        )
-          ? engineResult.cacheInfo
-            ? {
-                cacheState: "hit",
-                cachedAt: engineResult.cacheInfo.created_at.toISOString(),
-              }
-            : {
-                cacheState: "miss",
-              }
-          : {}),
+        ...buildScrapeCacheMetadata({
+          cacheInfo: engineResult.cacheInfo,
+          indexWasEligible: fallbackList.some(x =>
+            ["index", "index;documents"].includes(x.engine),
+          ),
+        }),
         postprocessorsUsed: engineResult.postprocessorsUsed,
       },
     };
@@ -1070,6 +1065,10 @@ async function scrapeURLLoop(meta: Meta): Promise<ScrapeUrlResponse> {
       "engine.content_type": document.metadata.contentType,
       "engine.proxy_used": document.metadata.proxyUsed,
       "engine.cache_state": document.metadata.cacheState,
+      "engine.cache_provenance": document.metadata.cache
+        ? "firecrawl-index-hit"
+        : "unattested",
+      "engine.legacy_miss_emitted": document.metadata.cacheState === "miss",
       "engine.postprocessors_used": engineResult.postprocessorsUsed?.join(","),
     });
 
