@@ -22,6 +22,7 @@ import { ScrapeJobTimeoutError } from "../../lib/error";
 import { captureExceptionWithZdrCheck } from "../../services/sentry";
 import { z } from "zod";
 import { executeSearch } from "../../search/execute";
+import { isUrlBlocked } from "../../scraper/WebScraper/utils/blocklist";
 import { resolveThreatProtection } from "../../lib/threat-protection/request";
 import {
   DocumentWithCostTracking,
@@ -47,6 +48,7 @@ export async function searchAndScrapeSearchResult(
   query: string,
   options: {
     teamId: string;
+    orgId?: string | null;
     origin: string;
     timeout: number;
     scrapeOptions: any;
@@ -63,6 +65,15 @@ export async function searchAndScrapeSearchResult(
       num_results: 5,
     });
 
+    const allowedResults = searchResults.filter(
+      r =>
+        !isUrlBlocked(r.url, flags, {
+          team_id: options.teamId,
+          org_id: options.orgId ?? null,
+          origin: options.origin,
+        }),
+    );
+
     const { scrapeOptions } = fromV1ScrapeOptions(
       options.scrapeOptions,
       options.timeout,
@@ -70,13 +81,14 @@ export async function searchAndScrapeSearchResult(
     );
 
     return await scrapeSearchResults(
-      searchResults.map(r => ({
+      allowedResults.map(r => ({
         url: r.url,
         title: r.title,
         description: r.description,
       })),
       {
         teamId: options.teamId,
+        orgId: options.orgId ?? null,
         origin: options.origin,
         timeout: options.timeout,
         scrapeOptions,
@@ -235,6 +247,7 @@ export async function searchController(
       },
       {
         teamId: req.auth.team_id,
+        orgId: req.acuc?.org_id ?? null,
         origin: req.body.origin,
         apiKeyId: req.acuc?.api_key_id ?? null,
         flags: req.acuc?.flags ?? null,

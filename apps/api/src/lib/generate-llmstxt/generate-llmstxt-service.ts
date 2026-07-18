@@ -4,6 +4,10 @@ import { getMapResults } from "../../controllers/v1/map";
 import { z } from "zod";
 import { scrapeDocument } from "../extract/document-scraper";
 import {
+  hasOrgScopedBlocklist,
+  isUrlBlocked,
+} from "../../scraper/WebScraper/utils/blocklist";
+import {
   getLlmsTextFromCache,
   saveLlmsTextToCache,
 } from "./generate-llmstxt-supabase";
@@ -87,10 +91,25 @@ export async function performGenerateLlmsTxt(
     // Enforce max URL limit
     const effectiveMaxUrls = Math.min(maxUrls, 5000);
 
+    // The cache is shared across teams, so a requester under org-scoped
+    // blocklist rules must not touch it at all: even when the origin URL
+    // itself is exempt, mapped child URLs may still be blocked, so a cached
+    // generation could hand them blocked content and their filtered output
+    // would poison the cache for everyone else. A blocked origin likewise
+    // skips both read and write.
+    const urlBlockedForRequester =
+      hasOrgScopedBlocklist(acuc?.org_id) ||
+      isUrlBlocked(url, acuc?.flags ?? null, {
+        team_id: teamId,
+        org_id: acuc?.org_id ?? null,
+        origin: "llmstxt",
+      });
+
     // Check cache first, unless cache is set to false
-    const cachedResult = cache
-      ? await getLlmsTextFromCache(url, effectiveMaxUrls)
-      : null;
+    const cachedResult =
+      cache && !urlBlockedForRequester
+        ? await getLlmsTextFromCache(url, effectiveMaxUrls)
+        : null;
     if (cachedResult) {
       logger.info("Found cached LLMs text", { url });
 
@@ -159,6 +178,7 @@ export async function performGenerateLlmsTxt(
               {
                 url,
                 teamId,
+                orgId: acuc?.org_id ?? null,
                 origin: "llmstxt",
                 timeout: 30000,
                 isSingleUrl: true,
@@ -233,7 +253,9 @@ export async function performGenerateLlmsTxt(
     }
 
     // After successful generation, save to cache
-    await saveLlmsTextToCache(url, llmstxt, llmsFulltxt, effectiveMaxUrls);
+    if (!urlBlockedForRequester) {
+      await saveLlmsTextToCache(url, llmstxt, llmsFulltxt, effectiveMaxUrls);
+    }
 
     // Limit pages and remove separators before final update
     const limitedFullText = limitPages(llmsFulltxt, effectiveMaxUrls);
